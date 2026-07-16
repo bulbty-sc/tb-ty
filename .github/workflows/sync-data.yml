@@ -1,0 +1,145 @@
+name: Sync Movies Data (PUBLIC→PRIVATE Script)
+
+on:
+  workflow_dispatch:  # Manual trigger
+  schedule:
+    - cron: '0 2 * * *'  # Daily at 2 AM UTC (6:30 AM IST)
+
+jobs:
+  scrape-and-sync:
+    runs-on: ubuntu-latest
+    
+    steps:
+      # Step 1: Checkout this repo (bulbty-sc/tb-ty - PUBLIC)
+      - name: Checkout PUBLIC repo (bulbty-sc/tb-ty)
+        uses: actions/checkout@v3
+        with:
+          fetch-depth: 1
+      
+      # Step 2: Checkout script from PRIVATE repo
+      - name: Checkout script from PRIVATE repo (bultby-push/tamilyogi)
+        uses: actions/checkout@v3
+        with:
+          repository: bultby-push/tamilyogi
+          token: ${{ secrets.TAMILYOGI_READ_TOKEN }}
+          path: ./private-script
+      
+      # Step 3: Copy script from private repo
+      - name: Copy script from private repo
+        run: |
+          echo "📋 Copying script from private repo..."
+          cp ./private-script/mycloudy_secure.py ./
+          cp ./private-script/requirements.txt ./
+          echo "✅ Script copied from private repo"
+          ls -lh mycloudy_secure.py
+      
+      # Step 4: Setup Python
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+      
+      # Step 5: Install dependencies
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      
+      # Step 6: Run movie scraper with proxy
+      - name: Run movie scraper (with proxy support)
+        env:
+          SCRAPER_BASE_URL: ${{ secrets.SCRAPER_BASE_URL }}
+          PROXY_URL: ${{ secrets.PROXY_URL }}
+          PROXY_USERNAME: ${{ secrets.PROXY_USERNAME }}
+          PROXY_PASSWORD: ${{ secrets.PROXY_PASSWORD }}
+          BULBTY_SC_TOKEN: ${{ secrets.BULBTY_SC_TOKEN }}
+        run: |
+          echo "📽️ Starting movie scraper..."
+          echo "Workflow Account: bulbty-sc (PUBLIC)"
+          echo "Script Source: bultby-push (PRIVATE)"
+          
+          # Check proxy status
+          if [ -z "$PROXY_URL" ]; then
+            echo "🌐 Proxy: Not configured (direct connection)"
+          else
+            echo "🌐 Proxy: Configured"
+          fi
+          
+          # Run scraper
+          python mycloudy_secure.py --max-pages 10
+          
+          # Verify movies.json created
+          if [ -f movies.json ]; then
+            echo "✅ movies.json created successfully"
+            ls -lh movies.json
+            MOVIE_COUNT=$(python3 -c "import json; data=json.load(open('movies.json')); print(data.get('total_movies', 0))" 2>/dev/null || echo "?")
+            echo "📊 Total movies: $MOVIE_COUNT"
+          else
+            echo "❌ ERROR: movies.json not found!"
+            exit 1
+          fi
+      
+      # Step 7: Commit movies.json to PUBLIC repo
+      - name: Commit movies.json to PUBLIC repo
+        run: |
+          git config user.name "🤖 Movie Bot"
+          git config user.email "bot@github.com"
+          
+          # Add movies.json
+          git add movies.json
+          
+          # Check for changes
+          if git diff --quiet --cached; then
+            echo "ℹ️  No changes in movies.json"
+            exit 0
+          fi
+          
+          # Get metadata
+          TIMESTAMP=$(date +"%Y-%m-%d %H:%M:%S UTC")
+          MOVIE_COUNT=$(python3 -c "import json; data=json.load(open('movies.json')); print(data.get('total_movies', 0))" 2>/dev/null || echo "?")
+          
+          # Commit with message
+          git commit -m "📽️ Auto: Updated movies ($(date +%Y-%m-%d))
+          
+- Total movies: $MOVIE_COUNT
+- Timestamp: $TIMESTAMP
+- Workflow: bulbty-sc/tb-ty (PUBLIC)
+- Script: bultby-push/tamilyogi (PRIVATE)"
+          
+          # Push to PUBLIC repo
+          git push origin main
+          
+          echo "✅ Successfully pushed to PUBLIC repo"
+      
+      # Step 8: Success notification
+      - name: ✅ Success notification
+        run: |
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "✅ WORKFLOW COMPLETED SUCCESSFULLY"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo ""
+          echo "📊 Summary:"
+          echo "  Workflow: bulbty-sc/tb-ty (PUBLIC)"
+          echo "  Script: bultby-push/tamilyogi (PRIVATE)"
+          echo "  Output: movies.json (PUBLIC)"
+          echo "  Status: ✅ COMPLETE"
+          echo ""
+          echo "⏰ Workflow Time: $(date +%Y-%m-%d' '%H:%M:%S' UTC')"
+          echo "🌐 Data Access: github.com/bulbty-sc/tb-ty/blob/main/movies.json"
+      
+      # Step 9: Failure notification
+      - name: ❌ Failure notification
+        if: failure()
+        run: |
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "❌ WORKFLOW FAILED"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo ""
+          echo "🔍 Troubleshooting:"
+          echo "1. Check TAMILYOGI_READ_TOKEN (for accessing PRIVATE repo)"
+          echo "2. Verify bulbty-sc is collaborator on bultby-push/tamilyogi"
+          echo "3. Check BULBTY_SC_TOKEN (for pushing to PUBLIC repo)"
+          echo "4. Verify proxy settings if configured"
+          echo ""
+          echo "📋 Check logs: github.com/bulbty-sc/tb-ty/actions"
+          echo "⏰ Time: $(date +%Y-%m-%d' '%H:%M:%S' UTC')"
